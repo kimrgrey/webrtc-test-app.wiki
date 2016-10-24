@@ -122,6 +122,8 @@ Configuration stored in `/etc/turnserver.conf`:
     pkey=<PATH TO KEY FILE>
     no-cli
     log-file=/var/log/turnserver/turnserver.log
+    pidfile="/var/tmp/turnserver.pid"
+    verbose
 
 ### Database Initialization
 
