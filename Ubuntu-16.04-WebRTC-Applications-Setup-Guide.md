@@ -6,13 +6,13 @@ Configuration stored in `/etc/nginx/sites-available/default`:
 
 ```
 server {
-  listen 80      default_server;
+  listen 80 default_server;
   listen 443 ssl default_server;
 
   ssl_certificate     <PATH TO CRT FILE>;
   ssl_certificate_key <PATH TO KEY FILE>;
 
-  root /home/webrtc/webrtc-test-app/build;
+  root <WEBRTC-TEST-APP BUILD DIR>;
 
   index index.html index.htm index.nginx-debian.html;
 
@@ -20,33 +20,49 @@ server {
 
   location /api {
     rewrite /api(.*) $1  break;
+    proxy_pass                 http://127.0.0.1:3000;
+    proxy_redirect             off;
+    proxy_set_header           Host      $host;
+    proxy_set_header           X-Real-IP    $remote_addr;
+    proxy_set_header           X-Forwarded-For    $proxy_add_x_forwarded_for;
+    client_max_body_size       10m;
+    client_body_buffer_size    128k;
+    proxy_connect_timeout      90;
+    proxy_send_timeout         90;
+    proxy_read_timeout         90;
+    proxy_buffer_size          4k;
+    proxy_buffers              4 32k;
+    proxy_busy_buffers_size    64k;
+    proxy_temp_file_write_size 64k;
+  }
 
-    client_max_body_size        10m;
-    client_body_buffer_size     128k;
-
-    proxy_pass                  http://127.0.0.1:3000;
-    proxy_buffer_size           4k;
-    proxy_buffers               4 32k;
-    proxy_busy_buffers_size     64k;
-    proxy_connect_timeout       90;
-    proxy_read_timeout          90;
-    proxy_redirect              off;
-    proxy_send_timeout          90;
-    proxy_set_header            Host $host;
-    proxy_set_header            X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header            X-Real-IP $remote_addr;
-    proxy_temp_file_write_size  64k;
+  location /auth {
+    rewrite /auth(.*) $1  break;
+    proxy_pass                 http://127.0.0.1:3001;
+    proxy_redirect             off;
+    proxy_set_header           Host      $host;
+    proxy_set_header           X-Real-IP    $remote_addr;
+    proxy_set_header           X-Forwarded-For    $proxy_add_x_forwarded_for;
+    client_max_body_size       10m;
+    client_body_buffer_size    128k;
+    proxy_connect_timeout      90;
+    proxy_send_timeout         90;
+    proxy_read_timeout         90;
+    proxy_buffer_size          4k;
+    proxy_buffers              4 32k;
+    proxy_busy_buffers_size    64k;
+    proxy_temp_file_write_size 64k;
   }
 
   location /socket.io {
-    proxy_pass                  http://127.0.0.1:3000;
-    proxy_http_version          1.1;
-    proxy_set_header            X-Real-IP $remote_addr;
-    proxy_set_header            X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header            Upgrade $http_upgrade;
-    proxy_set_header            Connection "upgrade";
-    proxy_set_header            Host $host;
-    proxy_redirect              off;
+    proxy_pass                 http://127.0.0.1:3000;
+    proxy_redirect             off;
+    proxy_set_header           Host $host;
+    proxy_set_header           X-Real-IP    $remote_addr;
+    proxy_set_header           X-Forwarded-For    $proxy_add_x_forwarded_for;
+    proxy_set_header           Upgrade $http_upgrade;
+    proxy_set_header           Connection "upgrade";
+    proxy_http_version         1.1;
   }
 
   location / {
@@ -111,30 +127,29 @@ Provide separate log directory:
 
 Configuration stored in `/etc/turnserver.conf`:
 
-    listening-port=3478
-    tls-listening-port=5349
-    listening-ip=<PUBLIC IP HERE>
-    fingerprint
-    lt-cred-mech
-    mongo-userdb="mongodb://127.0.0.1:27017/coturn"
-    realm=goalkeeper.rocks
-    cert=<PATH TO CRT FILE>
-    pkey=<PATH TO KEY FILE>
-    no-cli
-    log-file=/var/log/turnserver/turnserver.log
-    pidfile="/var/tmp/turnserver.pid"
-    verbose
+```
+listening-port=3478
+tls-listening-port=5349
+listening-ip=<SERVER PUBLIC IP>
+fingerprint
+lt-cred-mech
+mongo-userdb="mongodb://127.0.0.1:27017/coturn"
+realm=goalkeeper.rocks
+cert=<PATH TO CRT FILE>
+pkey=<PATH TO KEY FILE>
+no-cli
+log-file=/var/log/turnserver/turnserver.log
+pidfile=/var/tmp/turnserver.pid
+use-auth-secret
+rest-api-separator=:
+verbose
+```
 
 ### Database Initialization
 
 Create database schema by executin in `coturn` source directory:
 
     turndb/schema.mongo.sh "127.0.0.1:27017"
-
-Create users for accessing TURN service:
-
-    /usr/local/turnadmin --a -J "mongodb://127.0.0.1:27017" -u webrtc -r goalkeeper.rocks -p <PASSWORD STRING HERE>
-    /usr/local/turnadmin --A -J "mongodb://127.0.0.1:27017" -u webrtc-admin -r goalkeeper.rocks -p <PASSWORD STRING HERE>
 
 ### Systemd Control
 
@@ -178,24 +193,77 @@ Application configuration stored in `app/config/config.json`
 }
 ```
 
+## WebRTC Test Auth Service
+
+Application configuration stored in `app/config/config.json`
+
+```
+{
+  "db": {
+    "connection": "mongodb://127.0.0.1:27017",
+    "name": "coturn",
+    "options": {
+      "server": {
+        "socketOptions": {
+          "keepAlive": 1
+        }
+      }
+    }
+  },
+  "token": {
+    "refreshRate": 86400,
+    "realm": "<COTURN REAL NAME>"
+  },
+  "auth": {
+    "expirationRate": 86400,
+    "delimeter": ":",
+    "alg": "sha1",
+    "encoding": "base64"
+  },
+  "servers": {
+    "turn": [
+      {
+        "url": "turn:<PUBLIC IP>:3478?transport=udp"
+      },
+      {
+        "url": "turn:<PUBLIC IP>:3478?transport=tcp"
+      },
+      {
+        "url": "turns:<PUBLIC IP>:5349?transport=tcp"
+      }
+    ],
+    "stun": [
+      {
+        "url": "stun:<PUBLIC IP>:3478"
+      }
+    ]
+  }
+}
+
+```
+
 ## WebRTC Test Application
 
 Application configuration stored in `app.config.json`:
 
 ```
 {
-  "apiUrl": "https://www.goalkeeper.rocks/api",
-  "wsUrl": "https://www.goalkeeper.rocks",
+  "apiUrl": "https://<DOMAIN OR PUBLIC IP>/api",
+  "wsUrl": "https://<DOMAIN OR PUBLIC IP>",
+  "authUrl": "https://<DOMAIN OR PUBLIC IP>/auth",
 
   "mediaConstraints": {
-    "audio": true,
+    "audio": {
+      "echoCancellation": true
+    },
     "video": {
+      "aspectRatio": 1.777777778,
       "width": {
-        "ideal": 1280,
+        "ideal": 640,
         "max": 1920
       },
       "height": {
-        "ideal": 720,
+        "ideal": 480,
         "max": 1080
       },
       "facingMode": "user",
@@ -204,19 +272,6 @@ Application configuration stored in `app.config.json`:
         "max": 30
       }
     }
-  },
-
-  "peerConnectionConfig": {
-    "iceServers": [
-      {
-        "urls": "stun:<PUBLIC IP HERE>:3478"
-      },
-      {
-        "urls": "turn:<PUBLIC IP HERE>:3478",
-        "username": "webrtc",
-        "credential": "<TURN SERVICE USER PASSWORD HERE>"
-      }
-    ]
   }
 }
 ```
